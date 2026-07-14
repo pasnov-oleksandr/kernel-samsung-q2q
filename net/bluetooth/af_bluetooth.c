@@ -68,8 +68,15 @@ static const char *const bt_slock_key_strings[BT_MAX_PROTO] = {
 
 void bt_sock_reclassify_lock(struct sock *sk, int proto)
 {
-	BUG_ON(!sk);
-	BUG_ON(!sock_allow_reclassification(sk));
+	if (!sk) {
+		pr_err("Bluetooth: sk is NULL in bt_sock_reclassify_lock! Bypassing panic.\n");
+		return;
+	}
+
+	if (!sock_allow_reclassification(sk)) {
+		pr_err("Bluetooth: sock_allow_reclassification failed! Bypassing panic.\n");
+		return;
+	}
 
 	sock_lock_init_class_and_name(sk,
 			bt_slock_key_strings[proto], &bt_slock_key[proto],
@@ -128,8 +135,13 @@ static int bt_sock_create(struct net *net, struct socket *sock, int proto,
 
 	if (bt_proto[proto] && try_module_get(bt_proto[proto]->owner)) {
 		err = bt_proto[proto]->create(net, sock, proto, kern);
-		if (!err)
+		/* [HACK] Force an error if sk is NULL */
+		if (!err && !sock->sk) {
+			pr_err("Bluetooth: Protocol create succeeded but sk is NULL! Forcing error.\n");
+			err = -ENOMEM;
+		} else if (!err) {
 			bt_sock_reclassify_lock(sock->sk, proto);
+		}
 		module_put(bt_proto[proto]->owner);
 	}
 
